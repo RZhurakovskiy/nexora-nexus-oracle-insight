@@ -14,6 +14,9 @@ export type RealtimeSocketHandlers = {
 	onStatusChange?: (status: WsStatus) => void
 }
 
+/** Адрес сокета: строка или функция, которая выдаёт свежий адрес (с новым билетом) перед каждым подключением. */
+export type SocketUrl = string | (() => Promise<string>)
+
 export type RealtimeSocketOptions = {
 	maxDelayMs?: number
 }
@@ -22,7 +25,7 @@ export type RealtimeSocketOptions = {
  * Обёртка над ws с автопереподключением.
  */
 export class RealtimeSocket {
-	private readonly url: string
+	private readonly url: SocketUrl
 	private readonly maxDelayMs: number
 	private ws: WebSocket | null = null
 	private reconnectAttempts = 0
@@ -31,7 +34,7 @@ export class RealtimeSocket {
 	private handlers: RealtimeSocketHandlers = {}
 
 	constructor(
-		url: string,
+		url: SocketUrl,
 		{ maxDelayMs = 10_000 }: RealtimeSocketOptions = {}
 	) {
 		this.url = url
@@ -44,7 +47,7 @@ export class RealtimeSocket {
 
 	start(): void {
 		this.isStopped = false
-		this.connect()
+		void this.connect()
 	}
 
 	stop(): void {
@@ -83,11 +86,22 @@ export class RealtimeSocket {
 		return this.ws?.readyState ?? null
 	}
 
-	private connect(): void {
+	private async connect(): Promise<void> {
 		if (this.isStopped) return
+		this.setStatus("connecting")
+
+		let target: string
 		try {
-			this.setStatus("connecting")
-			this.ws = new WebSocket(this.url)
+			target = typeof this.url === "string" ? this.url : await this.url()
+		} catch {
+			// Не удалось получить билет (например, сессия истекла): пробуем позже
+			this.scheduleReconnect()
+			return
+		}
+		if (this.isStopped) return
+
+		try {
+			this.ws = new WebSocket(target)
 		} catch {
 			this.scheduleReconnect()
 			return
@@ -118,7 +132,7 @@ export class RealtimeSocket {
 		this.setStatus("reconnecting")
 		const delay = Math.min(1000 * 2 ** this.reconnectAttempts, this.maxDelayMs)
 		this.reconnectAttempts += 1
-		this.reconnectTimer = window.setTimeout(() => this.connect(), delay)
+		this.reconnectTimer = window.setTimeout(() => void this.connect(), delay)
 	}
 
 	private setStatus(status: WsStatus): void {

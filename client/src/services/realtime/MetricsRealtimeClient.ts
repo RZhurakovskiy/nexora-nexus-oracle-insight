@@ -7,6 +7,7 @@ import type {
 } from "@/types/metrics"
 import type { WsStatus } from "./RealtimeSocket"
 import { RealtimeSocket } from "./RealtimeSocket"
+import { ticketedUrl } from "./ticketUrl"
 
 export type MetricsRealtimeHandlers = {
 	onCpuStatus?: (status: WsStatus) => void
@@ -28,22 +29,31 @@ export class MetricsRealtimeClient {
 	private cpuSocket: RealtimeSocket | null = null
 	private memorySocket: RealtimeSocket | null = null
 	private readonly wsBaseUrl: string
+	private readonly getTicket: () => Promise<string>
 
-	constructor(wsBaseUrl: string = getBackendWsBaseUrl()) {
+	constructor(
+		getTicket: () => Promise<string>,
+		wsBaseUrl: string = getBackendWsBaseUrl()
+	) {
+		this.getTicket = getTicket
 		this.wsBaseUrl = wsBaseUrl
 	}
 
 	start(handlers: MetricsRealtimeHandlers): void {
 		this.stop()
 
-		this.cpuSocket = new RealtimeSocket(`${this.wsBaseUrl}/ws/cpu`)
+		this.cpuSocket = new RealtimeSocket(
+			ticketedUrl(this.wsBaseUrl, "/ws/cpu", this.getTicket)
+		)
 		this.cpuSocket.setHandlers({
 			onStatusChange: s => handlers.onCpuStatus?.(s),
 			onMessage: evt => this.handleCpuMessage(evt, handlers),
 		})
 		this.cpuSocket.start()
 
-		this.memorySocket = new RealtimeSocket(`${this.wsBaseUrl}/ws/memory`)
+		this.memorySocket = new RealtimeSocket(
+			ticketedUrl(this.wsBaseUrl, "/ws/memory", this.getTicket)
+		)
 		this.memorySocket.setHandlers({
 			onStatusChange: s => handlers.onMemoryStatus?.(s),
 			onMessage: evt => this.handleMemoryMessage(evt, handlers),

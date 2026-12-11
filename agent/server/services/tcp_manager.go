@@ -1,13 +1,12 @@
-/* Сервисы для управления запуском и мониторингом процессов через TCP */
+/* Сервисы для запуска и мониторинга процессов по заранее заданным профилям */
 package services
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,24 +18,50 @@ var (
 	procMutex        = sync.RWMutex{}
 )
 
-var AllowedCommands = map[string]bool{
-	"node":     true,
-	"npm":      true,
-	"python":   true,
-	"python3":  true,
-	"go":       true,
-	"vite":     true,
-	"bun":      true,
-	"deno":     true,
-	"my-app":   true,
-	"./my-app": true,
-}
+/* Предел накопленного вывода запущенного процесса, чтобы он не съел память */
+const maxCapturedOutputBytes = 64 * 1024
+
+var (
+	ErrLaunchDisabled = errors.New("запуск процессов отключён: не задан файл профилей (NEXORA_LAUNCH_PROFILES)")
+	ErrUnknownProfile = errors.New("профиль запуска не найден")
+)
 
 /* Структура для хранения результата запуска процесса */
 type ProcessLaunchResult struct {
 	PID   int32
 	Msg   string
 	Error error
+}
+
+/* Буфер с ограничением размера: лишние данные отбрасываются */
+type limitedBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if room := maxCapturedOutputBytes - b.buf.Len(); room > 0 {
+		if len(p) > room {
+			b.buf.Write(p[:room])
+		} else {
+			b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (b *limitedBuffer) Len() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Len()
+}
+
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 /* Извлекает номер порта из аргументов команды */
@@ -58,71 +83,35 @@ func extractPortFromArgs(args []string) string {
 				return portStr
 			}
 		}
-		if arg == "-p" || arg == "--port" {
-		}
 	}
 	return ""
 }
 
-/* Проверяет существование скрипта если первый аргумент содержит точку */
-/* Возвращает ошибку если файл не найден */
-func isValidScript(cwd string, args []string) error {
-	if len(args) == 0 {
-		return nil
+/*
+Запускает процесс по профилю. Команда, аргументы и рабочая папка берутся из профиля,
+клиент выбирает только его идентификатор.
+*/
+func StartProfile(profileID string) (*ProcessLaunchResult, *LaunchProfile, error) {
+	if !LaunchEnabled() {
+		return nil, nil, ErrLaunchDisabled
 	}
-	firstArg := args[0]
-	if strings.Contains(firstArg, ".") {
-		fullPath := firstArg
-		if cwd != "" {
-			fullPath = filepath.Join(cwd, firstArg)
-		}
-		if _, err := os.Stat(fullPath); os.IsNotExist(err) {
-			return fmt.Errorf("файл не найден: %s", fullPath)
-		}
-	}
-	return nil
-}
-
-/* Запускает новый процесс с указанной командой, аргументами и рабочей директорией */
-/* Проверяет разрешенность команды и валидность путей, возвращает результат запуска или ошибку */
-func StartProcess(command, argsStr, cwd string) (*ProcessLaunchResult, error) {
-	if command == "" {
-		return nil, fmt.Errorf("поле 'command' обязательно")
+	profile, ok := findProfile(profileID)
+	if !ok {
+		return nil, nil, ErrUnknownProfile
 	}
 
-	if !AllowedCommands[command] {
-		return nil, fmt.Errorf("команда '%s' не разрешена", command)
+	cmd := exec.Command(profile.Command, profile.Args...)
+	if profile.Cwd != "" {
+		cmd.Dir = profile.Cwd
 	}
 
-	var args []string
-	if argsStr != "" {
-		args = strings.Fields(argsStr)
-	}
-
-	if cwd != "" {
-		if !filepath.IsAbs(cwd) {
-			return nil, fmt.Errorf("cwd должен быть абсолютным путём")
-		}
-		if _, err := os.Stat(cwd); os.IsNotExist(err) {
-			return nil, fmt.Errorf("директория cwd не существует: %s", cwd)
-		}
-	}
-
-	if err := isValidScript(cwd, args); err != nil {
-		return nil, err
-	}
-
-	cmd := exec.Command(command, args...)
-	if cwd != "" {
-		cmd.Dir = cwd
-	}
-
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	stdout := &limitedBuffer{}
+	stderr := &limitedBuffer{}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("не удалось запустить: %w", err)
+		return nil, nil, fmt.Errorf("не удалось запустить: %w", err)
 	}
 
 	pid := int32(cmd.Process.Pid)
@@ -131,25 +120,20 @@ func StartProcess(command, argsStr, cwd string) (*ProcessLaunchResult, error) {
 	runningProcesses[pid] = cmd
 	procMutex.Unlock()
 
-	port := extractPortFromArgs(args)
+	port := extractPortFromArgs(profile.Args)
 
-	go monitorProcess(cmd, pid, command, argsStr, cwd, port, &stdout, &stderr)
+	go monitorProcess(cmd, pid, profile.ID, port, stdout, stderr)
 
-	var msg string
+	msg := fmt.Sprintf("Процесс запущен по профилю %q (PID=%d). Статус проверяется в фоне.", profile.ID, pid)
 	if port != "" {
-		msg = fmt.Sprintf("Процесс запущен (PID=%d). Ожидается сервер на порту %s. Статус проверяется в фоне.", pid, port)
-	} else {
-		msg = fmt.Sprintf("Процесс запущен (PID=%d). Статус проверяется в фоне.", pid)
+		msg = fmt.Sprintf("Процесс запущен по профилю %q (PID=%d). Ожидается сервер на порту %s. Статус проверяется в фоне.", profile.ID, pid, port)
 	}
 
-	return &ProcessLaunchResult{
-		PID: pid,
-		Msg: msg,
-	}, nil
+	return &ProcessLaunchResult{PID: pid, Msg: msg}, &profile, nil
 }
 
 /* Мониторит запущенный процесс, проверяет доступность порта если указан и логирует результат завершения */
-func monitorProcess(cmd *exec.Cmd, pid int32, command, argsStr, cwd, port string, stdout, stderr *strings.Builder) {
+func monitorProcess(cmd *exec.Cmd, pid int32, profileID, port string, stdout, stderr *limitedBuffer) {
 	defer func() {
 		procMutex.Lock()
 		delete(runningProcesses, pid)
@@ -158,23 +142,14 @@ func monitorProcess(cmd *exec.Cmd, pid int32, command, argsStr, cwd, port string
 
 	time.Sleep(500 * time.Millisecond)
 
-	procMutex.RLock()
-	_, stillRunning := runningProcesses[pid]
-	procMutex.RUnlock()
-
-	if !stillRunning {
-		cmd.Wait()
-		return
-	}
-
 	if port != "" {
 		addr := "127.0.0.1:" + port
 		conn, err := net.DialTimeout("tcp", addr, 300*time.Millisecond)
 		if err != nil {
-			log.Printf("Процесс PID=%d запущен, но порт %s недоступен: %v", pid, port, err)
+			log.Printf("Процесс PID=%d (профиль %s) запущен, но порт %s недоступен: %v", pid, profileID, port, err)
 		} else {
 			conn.Close()
-			log.Printf("Процесс PID=%d работает на порту %s", pid, port)
+			log.Printf("Процесс PID=%d (профиль %s) работает на порту %s", pid, profileID, port)
 		}
 	}
 
@@ -184,7 +159,7 @@ func monitorProcess(cmd *exec.Cmd, pid int32, command, argsStr, cwd, port string
 		exitStatus = fmt.Sprintf("с ошибкой: %v", err)
 	}
 
-	log.Printf("Процесс завершён PID=%d: %s %s (cwd: %s) → %s", pid, command, argsStr, cwd, exitStatus)
+	log.Printf("Процесс завершён PID=%d (профиль %s) → %s", pid, profileID, exitStatus)
 	if stderr.Len() > 0 {
 		log.Printf("stderr PID=%d: %s", pid, strings.TrimSpace(stderr.String()))
 	}

@@ -1,0 +1,10 @@
+[
+  {
+    "id": "vite-dev",
+    "name": "Vite dev-сервер (порт 3000)",
+    "description": "Запускает dev-сервер проекта на порту 3000",
+    "command": "npm",
+    "args": ["run", "dev", "--", "--port=3000"],
+    "cwd": "/home/user/my-app"
+  }
+]

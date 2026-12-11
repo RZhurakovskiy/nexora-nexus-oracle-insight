@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import Button from "@/components/ui/Button.vue"
 import { useAuthStore } from "@/stores/auth"
-import { ref } from "vue"
+import { onMounted, ref } from "vue"
 import { useRouter } from "vue-router"
 import "./LoginPage.css"
 
@@ -13,6 +13,19 @@ const password = ref("")
 const error = ref("")
 const showPassword = ref(false)
 
+// Режим первичной настройки: на сервере ещё нет пользователей
+const setupRequired = ref(false)
+const setupCode = ref("")
+const confirmPassword = ref("")
+
+onMounted(async () => {
+	try {
+		setupRequired.value = (await authStore.fetchStatus()).setupRequired
+	} catch {
+		error.value = "Не удалось связаться с сервером. Проверьте, что агент запущен"
+	}
+})
+
 const handleSubmit = async (e: Event): Promise<void> => {
 	e.preventDefault()
 	error.value = ""
@@ -23,7 +36,27 @@ const handleSubmit = async (e: Event): Promise<void> => {
 	}
 
 	try {
-		await authStore.login(login.value.trim(), password.value)
+		if (setupRequired.value) {
+			if (!setupCode.value.trim()) {
+				error.value = "Введите код из консоли агента"
+				return
+			}
+			if (password.value.length < 10) {
+				error.value = "Пароль должен быть не короче 10 символов"
+				return
+			}
+			if (password.value !== confirmPassword.value) {
+				error.value = "Пароли не совпадают"
+				return
+			}
+			await authStore.setup(
+				setupCode.value.trim(),
+				login.value.trim(),
+				password.value
+			)
+		} else {
+			await authStore.login(login.value.trim(), password.value)
+		}
 		router.push("/")
 	} catch (err) {
 		error.value =
@@ -73,11 +106,31 @@ const handleSubmit = async (e: Event): Promise<void> => {
 							/>
 						</svg>
 					</div>
-					<h1 class="login-title">Вход в систему</h1>
-					<p class="login-subtitle">Введите учетные данные для доступа</p>
+					<h1 class="login-title">
+						{{ setupRequired ? "Первичная настройка" : "Вход в систему" }}
+					</h1>
+					<p class="login-subtitle">
+						{{
+							setupRequired
+								? "Создайте администратора. Код настройки выведен в консоли агента"
+								: "Введите учетные данные для доступа"
+						}}
+					</p>
 				</div>
 
 				<form class="login-form" @submit="handleSubmit">
+					<div v-if="setupRequired" class="login-field">
+						<label class="login-label">Код настройки</label>
+						<input
+							v-model="setupCode"
+							type="text"
+							class="login-input"
+							placeholder="Код из консоли агента"
+							autocomplete="off"
+							:disabled="authStore.loading"
+						/>
+					</div>
+
 					<div class="login-field">
 						<label class="login-label">
 							<svg
@@ -144,7 +197,7 @@ const handleSubmit = async (e: Event): Promise<void> => {
 								:type="showPassword ? 'text' : 'password'"
 								class="login-input"
 								placeholder="Введите пароль"
-								autocomplete="current-password"
+								:autocomplete="setupRequired ? 'new-password' : 'current-password'"
 								:disabled="authStore.loading"
 							/>
 							<button
@@ -213,6 +266,18 @@ const handleSubmit = async (e: Event): Promise<void> => {
 						</div>
 					</div>
 
+					<div v-if="setupRequired" class="login-field">
+						<label class="login-label">Повторите пароль</label>
+						<input
+							v-model="confirmPassword"
+							:type="showPassword ? 'text' : 'password'"
+							class="login-input"
+							placeholder="Повторите пароль"
+							autocomplete="new-password"
+							:disabled="authStore.loading"
+						/>
+					</div>
+
 					<div v-if="error" class="login-error">
 						<svg
 							width="16"
@@ -247,7 +312,7 @@ const handleSubmit = async (e: Event): Promise<void> => {
 						:loading="authStore.loading"
 						:disabled="authStore.loading"
 					>
-						Войти
+						{{ setupRequired ? "Создать администратора" : "Войти" }}
 					</Button>
 				</form>
 			</div>

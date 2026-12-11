@@ -1,5 +1,5 @@
 import { getBackendBaseUrl, getBackendWsBaseUrl } from "@/config/backend"
-import { AuthService } from "@/services/auth/AuthService"
+import { AuthService, UNAUTHORIZED_EVENT } from "@/services/auth/AuthService"
 import { DiskHealthService } from "@/services/disk-health/DiskHealthService"
 import { HostInfoService } from "@/services/host-info/HostInfoService"
 import { ApiClient } from "@/services/http/ApiClient"
@@ -51,10 +51,13 @@ export function createAppServices(): AppServices {
 
 	const api = new ApiClient(http)
 	const loading = new LoadingService()
+	const auth = new AuthService(api)
 
 	http.interceptors.request.use(
 		config => {
 			loading.begin()
+			const token = auth.getToken()
+			if (token) config.headers.set("Authorization", `Bearer ${token}`)
 			return config
 		},
 		error => {
@@ -70,22 +73,37 @@ export function createAppServices(): AppServices {
 		},
 		error => {
 			loading.end()
+
+			// Сервер отклонил токен (сессия истекла или завершена): возвращаем на экран входа.
+			// Сам вход и первичная настройка отвечают 401/403 на неверные данные, это не истечение сессии.
+			const url = String(error?.config?.url ?? "")
+			const isAuthForm =
+				url.startsWith("/api/auth/login") || url.startsWith("/api/auth/setup")
+			if (error?.response?.status === 401 && !isAuthForm) {
+				auth.clearSession()
+				window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+			}
 			return Promise.reject(error)
 		}
 	)
+
+	const getTicket = () => auth.fetchWebSocketTicket()
 
 	return {
 		axios: http,
 		api,
 		loading,
-		auth: new AuthService(),
+		auth,
 		version: new VersionService(api),
 		monitoring: new MonitoringService(api),
 		metricsHistory: new MetricsHistoryService(api),
 		recording: new RecordingService(api),
 		ports: new PortsService(api),
-		metricsRealtime: new MetricsRealtimeClient(getBackendWsBaseUrl()),
-		processesRealtime: new ProcessesRealtimeClient(getBackendWsBaseUrl()),
+		metricsRealtime: new MetricsRealtimeClient(getTicket, getBackendWsBaseUrl()),
+		processesRealtime: new ProcessesRealtimeClient(
+			getTicket,
+			getBackendWsBaseUrl()
+		),
 		processes: new ProcessesService(api, http),
 		hostInfo: new HostInfoService(api),
 		systemInfo: new SystemInfoService(api),

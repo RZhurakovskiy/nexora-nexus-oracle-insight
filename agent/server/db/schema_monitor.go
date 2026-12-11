@@ -1,6 +1,14 @@
 package db
 
 const SchemaSQL = `
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    login TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('admin', 'viewer')),
+    created_at DATETIME DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS spikes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     detected_at DATETIME DEFAULT (datetime('now')),

@@ -29,9 +29,19 @@ type memoryPayload struct {
 	Timestamp   string  `json:"timestamp"`
 }
 
+/* Проверка Origin для WebSocket. По умолчанию запрещает любые запросы из браузера; задаётся при старте сервера */
+var originAllowed = func(r *http.Request) bool {
+	return r.Header.Get("Origin") == ""
+}
+
+/* Устанавливает проверку Origin для WebSocket-рукопожатия */
+func SetOriginCheck(check func(r *http.Request) bool) {
+	originAllowed = check
+}
+
 var upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool {
-		return true
+		return originAllowed(r)
 	},
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,

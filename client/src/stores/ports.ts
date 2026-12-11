@@ -1,5 +1,6 @@
 import { useNotificationsStore } from "@/stores/notifications"
 import type {
+	LaunchProfileInfo,
 	ListeningPort,
 	StartProcessRequest,
 	StartProcessResponse,
@@ -14,6 +15,8 @@ type PortsState = {
 	starting: boolean
 	lastStartResult: StartProcessResponse | null
 	killingPid: number | null
+	launchEnabled: boolean
+	profiles: LaunchProfileInfo[]
 }
 
 export const usePortsStore = defineStore("ports", {
@@ -25,9 +28,25 @@ export const usePortsStore = defineStore("ports", {
 		starting: false,
 		lastStartResult: null,
 		killingPid: null,
+		launchEnabled: false,
+		profiles: [],
 	}),
 
 	actions: {
+		/**
+		 * Загрузить профили запуска. Если сервер их не настроил, запуск процессов отключён.
+		 */
+		async loadProfiles(): Promise<void> {
+			try {
+				const data = await this.$services.ports.getLaunchProfiles()
+				this.launchEnabled = Boolean(data.enabled)
+				this.profiles = Array.isArray(data.profiles) ? data.profiles : []
+			} catch {
+				this.launchEnabled = false
+				this.profiles = []
+			}
+		},
+
 		/**
 		 * Инициализация страницы.
 		 *

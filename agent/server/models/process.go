@@ -60,19 +60,15 @@ type ListeningPort struct {
 	RemoteAddr string `json:"remoteAddr"`
 }
 
-/* Структура для запроса на запуск нового процесса */
+/* Запрос на запуск процесса: клиент выбирает только профиль, команду и аргументы задаёт владелец сервера */
 type StartProcessRequest struct {
-	Command   string `json:"command"`
-	Args      string `json:"args"`
-	Cwd       string `json:"cwd"`
-	Timestamp string `json:"timestamp"`
+	ProfileID string `json:"profileId"`
 }
 
 /* Структура для ответа с результатом запуска процесса */
 type StartProcessResponse struct {
-	PID     int32  `json:"pid"`
-	Command string `json:"command"`
-	Args    string `json:"args"`
-	Cwd     string `json:"cwd"`
-	Msg     string `json:"msg"`
+	PID       int32  `json:"pid"`
+	ProfileID string `json:"profileId"`
+	Name      string `json:"name"`
+	Msg       string `json:"msg"`
 }

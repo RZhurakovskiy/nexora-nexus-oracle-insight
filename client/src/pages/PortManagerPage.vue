@@ -8,12 +8,6 @@ import { usePortsStore } from "@/stores/ports"
 import { storeToRefs } from "pinia"
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 
-type LaunchDraft = {
-	command: string
-	args: string
-	cwd: string
-}
-
 const portsStore = usePortsStore()
 const networkStore = useNetworkStore()
 
@@ -27,215 +21,13 @@ const showOnlyListening = computed({
 	set: v => (networkStore.showOnlyListen = v),
 })
 const isModalOpen = ref(false)
-const newProcess = ref({
-	command: "",
-	args: "",
-	cwd: "",
-})
-
-const STORAGE_KEY = "nexora.portManager.recentLaunches.v1"
-const MAX_RECENTS = 8
-
-type RecentLaunch = {
-	id: string
-	command: string
-	args: string
-	cwd: string
-	createdAt: number
-}
-
-const presets = [
-	{
-		id: "vite",
-		title: "Vite dev",
-		hint: "vite --port=5173",
-		value: { command: "vite", args: "--port=5173", cwd: "" },
-	},
-	{
-		id: "npm-dev",
-		title: "npm run dev",
-		hint: "npm run dev -- --port=3000",
-		value: { command: "npm", args: "run dev -- --port=3000", cwd: "" },
-	},
-	{
-		id: "node",
-		title: "node",
-		hint: "node server.js --port=8080",
-		value: { command: "node", args: "server.js --port=8080", cwd: "" },
-	},
-	{
-		id: "python-http",
-		title: "Python HTTP",
-		hint: "python3 -m http.server 8000",
-		value: { command: "python3", args: "-m http.server 8000", cwd: "" },
-	},
-] as const
-
-const recentLaunches = ref<RecentLaunch[]>([])
-
-/**
- * Прочитать историю запусков из localStorage, потом переделаю на хранение в БД.
- */
-const loadRecents = (): void => {
-	try {
-		const raw = localStorage.getItem(STORAGE_KEY)
-		if (!raw) {
-			recentLaunches.value = []
-			return
-		}
-		const parsed = JSON.parse(raw) as unknown
-		if (!Array.isArray(parsed)) {
-			recentLaunches.value = []
-			return
-		}
-		recentLaunches.value = parsed
-			.filter((x: any) => x && typeof x === "object")
-			.slice(0, MAX_RECENTS)
-			.map((x: any) => ({
-				id: String(x.id ?? ""),
-				command: String(x.command ?? ""),
-				args: String(x.args ?? ""),
-				cwd: String(x.cwd ?? ""),
-				createdAt: Number(x.createdAt ?? Date.now()),
-			}))
-	} catch {
-		recentLaunches.value = []
-	}
-}
-
-/**
- * Записать историю запусков в localStorage.
- */
-const saveRecents = (): void => {
-	try {
-		localStorage.setItem(
-			STORAGE_KEY,
-			JSON.stringify(recentLaunches.value.slice(0, MAX_RECENTS))
-		)
-	} catch {}
-}
-
-const addRecent = (draft: LaunchDraft): void => {
-	const normalized = {
-		command: draft.command.trim(),
-		args: draft.args.trim(),
-		cwd: draft.cwd.trim(),
-	}
-	if (!normalized.command) return
-
-	const id = `${normalized.command}__${normalized.args}__${normalized.cwd}`
-	const next: RecentLaunch = {
-		id,
-		command: normalized.command,
-		args: normalized.args,
-		cwd: normalized.cwd,
-		createdAt: Date.now(),
-	}
-
-	recentLaunches.value = [
-		next,
-		...recentLaunches.value.filter(recent => recent.id !== id),
-	].slice(0, MAX_RECENTS)
-	saveRecents()
-}
-
-const applyDraft = (draft: LaunchDraft): void => {
-	newProcess.value.command = draft.command
-	newProcess.value.args = draft.args
-	newProcess.value.cwd = draft.cwd
-}
-
-const listeningPortsSet = computed(() => {
-	const set = new Set<number>()
-	for (const proc of networkStore.connections) {
-		if (proc.status === "LISTEN" && typeof proc.port === "number") {
-			set.add(proc.port)
-		}
-	}
-	return set
-})
-
-/**
- * Извлекаю порт из args.
- *
- * Поддерживаю наиболее частые паттерны:
- * - --port=5173
- * - --port 5173
- * - -p 5173
- */
-const extractPortFromArgs = (args: string): number | null => {
-	const raw = args.trim()
-	if (!raw) return null
-
-	const m1 = raw.match(/--port\s*=\s*(\d{2,5})/i)
-	if (m1?.[1]) return Number(m1[1])
-
-	const m2 = raw.match(/--port\s+(\d{2,5})/i)
-	if (m2?.[1]) return Number(m2[1])
-
-	const m3 = raw.match(/(?:^|\s)-p\s+(\d{2,5})(?:\s|$)/i)
-	if (m3?.[1]) return Number(m3[1])
-
-	const parts = raw.split(/\s+/)
-	const last = parts.length > 0 ? parts[parts.length - 1] : undefined
-	if (last && /^\d{2,5}$/.test(last)) return Number(last)
-
-	return null
-}
-
-const desiredPort = computed(() => extractPortFromArgs(newProcess.value.args))
-const isDesiredPortBusy = computed(() => {
-	const p = desiredPort.value
-	if (!p) return false
-	return listeningPortsSet.value.has(p)
-})
-
-const findNextFreePort = (start: number, attempts = 200): number | null => {
-	let p = Math.max(1024, Math.min(start, 65535))
-	for (let i = 0; i < attempts && p <= 65535; i += 1, p += 1) {
-		if (!listeningPortsSet.value.has(p)) return p
-	}
-	return null
-}
-
-const suggestedPort = computed(() => {
-	const p = desiredPort.value
-	if (!p) return null
-	if (!isDesiredPortBusy.value) return null
-	return findNextFreePort(p + 1)
-})
-
-/**
- * Подставить порт в args, стараясь сохранить исходный формат.
- */
-const replacePortInArgs = (args: string, nextPort: number): string => {
-	if (!args.trim()) return `--port=${nextPort}`
-
-	if (/--port\s*=\s*\d{2,5}/i.test(args)) {
-		return args.replace(/(--port\s*=\s*)\d{2,5}/i, `$1${nextPort}`)
-	}
-	if (/--port\s+\d{2,5}/i.test(args)) {
-		return args.replace(/(--port\s+)\d{2,5}/i, `$1${nextPort}`)
-	}
-	if (/(?:^|\s)-p\s+\d{2,5}(?:\s|$)/i.test(args)) {
-		return args.replace(/((?:^|\s)-p\s+)\d{2,5}((?:\s|$))/i, `$1${nextPort}$2`)
-	}
-
-	const tokens = args.split(/\s+/)
-	const last = tokens.length > 0 ? tokens[tokens.length - 1] : undefined
-	if (last && /^\d{2,5}$/.test(last)) {
-		tokens[tokens.length - 1] = String(nextPort)
-		return tokens.join(" ")
-	}
-
-	return `${args.trim()} --port=${nextPort}`
-}
-
-const applySuggestedPort = (): void => {
-	const next = suggestedPort.value
-	if (!next) return
-	newProcess.value.args = replacePortInArgs(newProcess.value.args, next)
-}
+// Выбор профиля запуска: команду, аргументы и папку задаёт владелец сервера
+const selectedProfileId = ref("")
+const profiles = computed(() => portsStore.profiles)
+const launchEnabled = computed(() => portsStore.launchEnabled)
+const selectedProfile = computed(() =>
+	profiles.value.find(profile => profile.id === selectedProfileId.value)
+)
 
 const openModal = () => {
 	isModalOpen.value = true
@@ -246,7 +38,7 @@ const closeModal = () => {
 }
 
 const resetForm = () => {
-	newProcess.value = { command: "", args: "", cwd: "" }
+	selectedProfileId.value = ""
 }
 
 const fetchPorts = async () => {
@@ -282,32 +74,19 @@ const cancelKill = () => {
 }
 
 const handleSubmit = async () => {
-	/**
-	 * Если порт занят LISTEN - показывается предупреждение.
-	 * Пользователь может запускать процессы без порта или с динамическим портом.
-	 */
-	const timestamp = new Date().toISOString()
-	const payload = {
-		command: newProcess.value.command,
-		args: newProcess.value.args,
-		timestamp,
-		...(newProcess.value.cwd && { cwd: newProcess.value.cwd }),
-	}
+	if (!selectedProfileId.value) return
 
-	const res = await portsStore.startProcess(payload)
+	const res = await portsStore.startProcess({
+		profileId: selectedProfileId.value,
+	})
 	if (res.ok) {
-		addRecent({
-			command: payload.command,
-			args: payload.args,
-			cwd: String(payload.cwd ?? ""),
-		})
 		closeModal()
 		resetForm()
 	}
 }
 
 onMounted(async () => {
-	loadRecents()
+	await portsStore.loadProfiles()
 	await portsStore.init()
 	await networkStore.init()
 })
@@ -690,180 +469,35 @@ const renderStatusTitle = (status: string): string => {
 				class="processModalBody"
 				@submit.prevent="handleSubmit"
 			>
-				<div class="launchSection">
-					<div class="launchSectionHeader">
-						<div class="launchSectionTitle">Пресеты</div>
-						<div class="launchSectionHint">Быстро заполняют поля команды</div>
-					</div>
-					<div class="launchPresets">
-						<button
-							v-for="preset in presets"
-							:key="preset.id"
-							type="button"
-							class="launchPreset"
-							:title="preset.hint"
-							@click="applyDraft(preset.value)"
-						>
-							<div class="launchPresetTitle">{{ preset.title }}</div>
-							<div class="launchPresetHint">{{ preset.hint }}</div>
-						</button>
-					</div>
+				<div v-if="!launchEnabled" class="addProcessHint">
+					Запуск процессов отключён на сервере. Чтобы включить, владелец агента
+					создаёт файл профилей и указывает его в переменной
+					<code>NEXORA_LAUNCH_PROFILES</code> (формат описан в README).
 				</div>
 
-				<div v-if="recentLaunches.length > 0" class="launchSection">
-					<div class="launchSectionHeader">
-						<div class="launchSectionTitle">Недавние</div>
-						<div class="launchSectionHint">
-							Последние запуски на этой машине
-						</div>
-					</div>
-					<div class="launchRecents">
-						<button
-							v-for="recent in recentLaunches"
-							:key="recent.id"
-							type="button"
-							class="launchRecent"
-							@click="
-								applyDraft({
-									command: recent.command,
-									args: recent.args,
-									cwd: recent.cwd,
-								})
-							"
-						>
-							<div class="launchRecentMain">
-								<span class="launchRecentCmd">{{ recent.command }}</span>
-								<span v-if="recent.args" class="launchRecentArgs">
-									{{ recent.args }}</span
-								>
-							</div>
-							<div
-								v-if="recent.cwd"
-								class="launchRecentCwd"
-								:title="recent.cwd"
-							>
-								cwd: {{ recent.cwd }}
-							</div>
-						</button>
-					</div>
-				</div>
-
-				<div class="addProcessField">
-					<label class="addProcessFieldLabel">
-						<svg
-							class="addProcessFieldIcon"
-							width="16"
-							height="16"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-						>
-							<path d="M4 16v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
-							<polyline points="8 12 12 16 16 12" />
-							<line x1="12" y1="8" x2="12" y2="16" />
-						</svg>
-						Команда *
+				<div v-else class="addProcessField">
+					<label class="addProcessFieldLabel" for="launchProfile">
+						Профиль запуска *
 					</label>
-					<input
-						v-model="newProcess.command"
-						type="text"
-						name="command"
-						placeholder="vite, node, python3, npm и т.д."
+					<select
+						id="launchProfile"
+						v-model="selectedProfileId"
+						name="profileId"
 						class="addProcessFieldInput"
-						required
-					/>
-				</div>
-
-				<div class="addProcessField">
-					<label class="addProcessFieldLabel">
-						<svg
-							class="addProcessFieldIcon"
-							width="16"
-							height="16"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-						>
-							<path
-								d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
-							/>
-							<polyline points="14 2 14 8 20 8" />
-							<line x1="16" y1="13" x2="8" y2="13" />
-							<line x1="16" y1="17" x2="8" y2="17" />
-							<polyline points="10 9 9 9 8 9" />
-						</svg>
-						Аргументы
-					</label>
-					<input
-						v-model="newProcess.args"
-						type="text"
-						name="args"
-						placeholder="--port=8081 или run dev -- --port=5173"
-						class="addProcessFieldInput"
-					/>
-				</div>
-
-				<div
-					v-if="desiredPort"
-					class="portCheck"
-					:class="{ 'portCheck--busy': isDesiredPortBusy }"
-				>
-					<div class="portCheckMain">
-						<div class="portCheckTitle">
-							Порт из аргументов: <b>{{ desiredPort }}</b>
-						</div>
-						<div v-if="isDesiredPortBusy" class="portCheckText">
-							Порт занят сервером (LISTEN). Лучше выбрать другой.
-						</div>
-						<div v-else class="portCheckText portCheckText--ok">
-							Порт свободен (по текущему списку LISTEN).
-						</div>
-					</div>
-					<button
-						v-if="suggestedPort"
-						type="button"
-						class="portCheckAction"
-						@click="applySuggestedPort"
-						:title="`Подставить свободный порт ${suggestedPort}`"
 					>
-						Подставить {{ suggestedPort }}
-					</button>
-				</div>
-
-				<div class="addProcessField">
-					<label class="addProcessFieldLabel">
-						<svg
-							class="addProcessFieldIcon"
-							width="16"
-							height="16"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
+						<option value="" disabled>Выберите профиль</option>
+						<option
+							v-for="profile in profiles"
+							:key="profile.id"
+							:value="profile.id"
 						>
-							<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-							<path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-						</svg>
-						Рабочая директория (необязательно)
-					</label>
-					<input
-						v-model="newProcess.cwd"
-						type="text"
-						name="cwd"
-						placeholder="Пример: /home/user/my-app или C:\\my-project"
-						class="addProcessFieldInput"
-					/>
+							{{ profile.name }}
+						</option>
+					</select>
 				</div>
 
-				<div class="addProcessHint">
-					Примеры:
-					<br />
-					<code>vite</code> + <code>--port=8081</code> → запустит dev-сервер на
-					порту 8081
-					<br />
-					<code>npm</code> + <code>run dev -- --port=3000</code> → для
-					npm-проектов
-					<br />
-					Если порт занят <strong>сервером (LISTEN)</strong> — выберите другой.
+				<div v-if="selectedProfile?.description" class="addProcessHint">
+					{{ selectedProfile.description }}
 				</div>
 
 				<div
@@ -893,7 +527,7 @@ const renderStatusTitle = (status: string): string => {
 					type="submit"
 					form="launchProcessForm"
 					class="processModalButton processModalButtonConfirm"
-					:disabled="starting"
+					:disabled="starting || !selectedProfileId"
 				>
 					{{ starting ? "Запуск…" : "Запустить" }}
 				</button>

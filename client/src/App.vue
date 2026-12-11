@@ -5,21 +5,35 @@ import AppNav from "@/components/app-nav/AppNav.vue"
 import AppVersionBadge from "@/components/app-version/AppVersionBadge.vue"
 import NotificationsHost from "@/components/notifications/NotificationsHost.vue"
 import RecordingFab from "@/components/recording-fab/RecordingFab.vue"
+import { UNAUTHORIZED_EVENT } from "@/services/auth/AuthService"
 import { useAuthStore } from "@/stores/auth"
 import { useRootStatusStore } from "@/stores/rootStatus"
-import { computed, onMounted } from "vue"
-import { useRoute } from "vue-router"
+import { computed, onBeforeUnmount, onMounted } from "vue"
+import { useRoute, useRouter } from "vue-router"
 
 const authStore = useAuthStore()
 const rootStatus = useRootStatusStore()
 const route = useRoute()
+const router = useRouter()
 
 const isLoginPage = computed(() => route.path === "/login")
 
+// Сервер ответил 401: сессия закончилась, возвращаем на экран входа
+const onUnauthorized = async () => {
+	await authStore.handleSessionExpired()
+	router.push("/login")
+}
+
 onMounted(async () => {
+	authStore.checkAuth()
+	window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
 	if (authStore.isAuthenticated) {
 		await rootStatus.init()
 	}
+})
+
+onBeforeUnmount(() => {
+	window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
 })
 </script>
 

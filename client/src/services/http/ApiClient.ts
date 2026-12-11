@@ -47,7 +47,8 @@ export class ApiClient {
 			...config,
 			method: "POST",
 			url: path,
-			data: body,
+			// Сервер требует Content-Type: application/json, поэтому тело есть всегда
+			data: body ?? {},
 		})
 	}
 

@@ -4,12 +4,25 @@ package api
 import (
 	"net/http"
 
+	"github.com/RZhurakovskiy/agent/server/auth"
 	"github.com/RZhurakovskiy/agent/server/handlers"
 	"github.com/RZhurakovskiy/agent/server/ws"
 )
 
 /* Регистрирует все HTTP эндпоинты и WebSocket роуты в мультиплексоре */
-func SetupRoutes(mux *http.ServeMux) {
+func SetupRoutes(mux *http.ServeMux, authService *auth.Service) {
+
+	/* Авторизация: статус первичной настройки, настройка, вход, выход, текущий пользователь, билет WS, создание пользователей */
+	mux.HandleFunc("/api/auth/status", authService.Status)
+	mux.HandleFunc("/api/auth/setup", authService.Setup)
+	mux.HandleFunc("/api/auth/login", authService.Login)
+	mux.HandleFunc("/api/auth/logout", authService.Logout)
+	mux.HandleFunc("/api/auth/me", authService.Me)
+	mux.HandleFunc("/api/auth/ws-ticket", authService.WebSocketTicket)
+	mux.HandleFunc("/api/users", authService.CreateUser)
+
+	/* API для получения списка профилей запуска процессов */
+	mux.HandleFunc("/api/launch-profiles", handlers.GetLaunchProfiles)
 
 	/* API для получения имени пользователя хоста */
 	mux.HandleFunc("/api/gethostusername", handlers.GetHostUserName)

@@ -1,6 +1,7 @@
 import { getBackendWsBaseUrl } from "@/config/backend"
 import type { WsStatus } from "@/services/realtime/RealtimeSocket"
 import { RealtimeSocket } from "@/services/realtime/RealtimeSocket"
+import { ticketedUrl } from "@/services/realtime/ticketUrl"
 import type { MonitoringStatusWsPayload, ProcessInfo } from "@/types/processes"
 
 export type ProcessesRealtimeHandlers = {
@@ -21,15 +22,22 @@ export type ProcessesRealtimeHandlers = {
 export class ProcessesRealtimeClient {
 	private socket: RealtimeSocket | null = null
 	private readonly wsBaseUrl: string
+	private readonly getTicket: () => Promise<string>
 
-	constructor(wsBaseUrl: string = getBackendWsBaseUrl()) {
+	constructor(
+		getTicket: () => Promise<string>,
+		wsBaseUrl: string = getBackendWsBaseUrl()
+	) {
+		this.getTicket = getTicket
 		this.wsBaseUrl = wsBaseUrl
 	}
 
 	start(handlers: ProcessesRealtimeHandlers): void {
 		this.stop()
 
-		this.socket = new RealtimeSocket(`${this.wsBaseUrl}/ws/processes`)
+		this.socket = new RealtimeSocket(
+			ticketedUrl(this.wsBaseUrl, "/ws/processes", this.getTicket)
+		)
 		this.socket.setHandlers({
 			onStatusChange: s => handlers.onStatus?.(s),
 			onMessage: evt => this.handleMessage(evt, handlers),

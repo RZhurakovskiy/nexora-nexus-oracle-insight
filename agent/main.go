@@ -3,15 +3,26 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/RZhurakovskiy/agent/cpu"
 	"github.com/RZhurakovskiy/agent/server/api"
+	"github.com/RZhurakovskiy/agent/server/config"
 
 	"github.com/RZhurakovskiy/agent/ui"
 )
 
 /* Запускает главное меню и обрабатывает выбор пользователя */
 func main() {
+	/* Неинтерактивная команда: go run . add-user <логин> <admin|viewer> */
+	if len(os.Args) > 1 && os.Args[1] == "add-user" {
+		if err := api.AddUserCommand(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "Ошибка:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	ui.ShowBanner()
 
 	action := ui.ShowMainMenu()
@@ -23,8 +34,7 @@ func main() {
 		fmt.Println("Раздел в разработке")
 		return
 	case 3:
-		port := "8080"
-		api.StartServer(port)
+		api.StartServer(config.Load("8080"))
 
 		return
 	case 4:
