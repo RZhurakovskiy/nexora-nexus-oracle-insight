@@ -18,7 +18,21 @@
 	color: rgba(245, 245, 247, 0.92);
 	font-size: 12px;
 	line-height: 1;
-	user-select: text;
+	font-family: inherit;
+	cursor: pointer;
+	transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.app-version-badge:hover {
+	border-color: rgba(99, 120, 255, 0.55);
+}
+
+.app-version-badge:active {
+	transform: scale(0.98);
+}
+
+.app-version-badge--mismatch {
+	border-color: rgba(255, 214, 10, 0.55);
 }
 
 .app-version-badge__label {

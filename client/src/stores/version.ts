@@ -1,6 +1,8 @@
 import { CLIENT_VERSION } from "@/config/version"
 import { defineStore } from "pinia"
 
+const SEEN_KEY = "nexora.whatsNew.seenVersion"
+
 /**
  * Версии клиента и сервера для отображения в ui.
  */
@@ -26,8 +28,38 @@ export const useVersionStore = defineStore("version", {
 		 * Чтобы вызывать API один раз при переключении страниц.
 		 */
 		initialized: false,
+		/**
+		 * Открыто ли окно «Что нового».
+		 */
+		whatsNewOpen: false,
 	}),
+	getters: {
+		/**
+		 * Сервер и клиент разных версий: обычно значит, что обновили только одну часть.
+		 */
+		versionsMismatch: (state): boolean =>
+			state.serverVersion !== null &&
+			state.serverVersion !== state.clientVersion,
+	},
 	actions: {
+		/**
+		 * Показывает окно сам один раз после обновления: если пользователь ещё не видел эту версию.
+		 */
+		openWhatsNewIfUpdated(): void {
+			if (localStorage.getItem(SEEN_KEY) !== this.clientVersion) {
+				this.whatsNewOpen = true
+			}
+		},
+
+		openWhatsNew(): void {
+			this.whatsNewOpen = true
+		},
+
+		closeWhatsNew(): void {
+			this.whatsNewOpen = false
+			localStorage.setItem(SEEN_KEY, this.clientVersion)
+		},
+
 		async init(): Promise<void> {
 			if (this.initialized) return
 			this.initialized = true

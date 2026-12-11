@@ -11,7 +11,7 @@ func ShowBanner() {
 \_/  \|\____\/__/\\\____/\_/\_\\_/ \|
                                          `)
 	fmt.Println(`========================================
-   Nexora - Real-time v1.1
+   Nexora - Real-time v2.0
    Process Control Utility (Go)
    Автор: Roman Zhurakovskiy
 ========================================`)

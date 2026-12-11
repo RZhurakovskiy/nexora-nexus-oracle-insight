@@ -79,7 +79,8 @@ export function createAppServices(): AppServices {
 			const url = String(error?.config?.url ?? "")
 			const isAuthForm =
 				url.startsWith("/api/auth/login") || url.startsWith("/api/auth/setup")
-			if (error?.response?.status === 401 && !isAuthForm) {
+			// Сообщаем только тем, у кого сессия была: без токена 401 это обычное «нужно войти»
+			if (error?.response?.status === 401 && !isAuthForm && auth.getToken()) {
 				auth.clearSession()
 				window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
 			}

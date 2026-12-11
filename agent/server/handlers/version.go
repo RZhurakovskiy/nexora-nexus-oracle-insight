@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-const ServerVersion = "1.1.0"
+const ServerVersion = "2.0.0"
 
 /* Структура для ответа с версией сервера */
 type VersionResponse struct {
