@@ -13,6 +13,7 @@ import { ProcessesRealtimeClient } from "@/services/realtime/ProcessesRealtimeCl
 import { RecordingService } from "@/services/recording/RecordingService"
 import { SystemInfoService } from "@/services/system-info/SystemInfoService"
 import { LoadingService } from "@/services/ui/LoadingService"
+import { TimelineService } from "@/services/timeline/TimelineService"
 import { VersionService } from "@/services/version/VersionService"
 import type { AxiosInstance } from "axios"
 import axios from "axios"
@@ -25,6 +26,7 @@ export type AppServices = {
 	loading: LoadingService
 	auth: AuthService
 	version: VersionService
+	timeline: TimelineService
 	monitoring: MonitoringService
 	metricsHistory: MetricsHistoryService
 	recording: RecordingService
@@ -96,6 +98,7 @@ export function createAppServices(): AppServices {
 		loading,
 		auth,
 		version: new VersionService(api),
+		timeline: new TimelineService(api),
 		monitoring: new MonitoringService(api),
 		metricsHistory: new MetricsHistoryService(api),
 		recording: new RecordingService(api),

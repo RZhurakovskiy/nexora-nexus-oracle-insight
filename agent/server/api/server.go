@@ -61,6 +61,8 @@ func StartServer(cfg config.Config) {
 
 	services.SetDB(sqlDB)
 
+	services.InitTimeline(sqlDB, cfg.TimelineDays)
+
 	if err := services.LoadLaunchProfiles(cfg.LaunchProfilesPath); err != nil {
 		log.Fatalf("Ошибка профилей запуска: %v", err)
 	}
@@ -88,6 +90,11 @@ func StartServer(cfg config.Config) {
 		if !cfg.IsLoopbackBind() {
 			log.Println("ВНИМАНИЕ: сервер доступен из сети. Пароли и токены идут без шифрования,")
 			log.Println("          поставьте перед ним обратный прокси с TLS и задайте NEXORA_ALLOWED_HOSTS/ORIGINS.")
+		}
+		if services.GetTimelineStore() != nil {
+			log.Printf("Хронология для разбора момента: включена, хранится дней: %d", cfg.TimelineDays)
+		} else {
+			log.Println("Хронология для разбора момента: отключена")
 		}
 		if services.LaunchEnabled() {
 			log.Printf("Запуск процессов: включён, профилей: %d", len(services.ListLaunchProfiles()))

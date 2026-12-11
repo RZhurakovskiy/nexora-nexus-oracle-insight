@@ -30,6 +30,11 @@ const router = createRouter({
 			component: () => import("@/pages/PortManagerPage.vue"),
 		},
 		{
+			path: "/timeline",
+			name: "timeline",
+			component: () => import("@/pages/TimelinePage.vue"),
+		},
+		{
 			path: "/metrics-history",
 			name: "metrics-history",
 			component: () => import("@/pages/MetricsHistoryPage.vue"),

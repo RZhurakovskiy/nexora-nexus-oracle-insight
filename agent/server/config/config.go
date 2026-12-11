@@ -22,12 +22,15 @@ type Config struct {
 	LaunchProfilesPath string
 	/* Время жизни сессии */
 	SessionTTL time.Duration
+	/* Сколько дней хранить хронологию для разбора момента. 0 = хронология выключена */
+	TimelineDays int
 }
 
 const (
 	defaultBindAddr   = "127.0.0.1"
 	defaultOrigins    = "http://localhost:5173,http://127.0.0.1:5173"
 	defaultSessionTTL = 12 * time.Hour
+	defaultTimelineDays = 7
 )
 
 /* Читает конфигурацию из окружения. Безопасные значения по умолчанию: только localhost */
@@ -60,6 +63,13 @@ func Load(defaultPort string) Config {
 		}
 	}
 
+	timelineDays := defaultTimelineDays
+	if raw := strings.TrimSpace(os.Getenv("NEXORA_TIMELINE_DAYS")); raw != "" {
+		if days, err := strconv.Atoi(raw); err == nil && days >= 0 && days <= 365 {
+			timelineDays = days
+		}
+	}
+
 	return Config{
 		BindAddr:           bind,
 		Port:               port,
@@ -67,6 +77,7 @@ func Load(defaultPort string) Config {
 		AllowedHosts:       lowerAll(hosts),
 		LaunchProfilesPath: strings.TrimSpace(os.Getenv("NEXORA_LAUNCH_PROFILES")),
 		SessionTTL:         ttl,
+		TimelineDays:       timelineDays,
 	}
 }
 

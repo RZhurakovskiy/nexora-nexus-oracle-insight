@@ -21,6 +21,10 @@ func SetupRoutes(mux *http.ServeMux, authService *auth.Service) {
 	mux.HandleFunc("/api/auth/ws-ticket", authService.WebSocketTicket)
 	mux.HandleFunc("/api/users", authService.CreateUser)
 
+	/* Хронология: график и разбор момента времени */
+	mux.HandleFunc("/api/timeline", handlers.GetTimeline)
+	mux.HandleFunc("/api/timeline/moment", handlers.GetTimelineMoment)
+
 	/* API для получения списка профилей запуска процессов */
 	mux.HandleFunc("/api/launch-profiles", handlers.GetLaunchProfiles)
 

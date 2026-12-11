@@ -77,4 +77,37 @@ CREATE TABLE IF NOT EXISTS alerts (
 
 CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at);
 CREATE INDEX IF NOT EXISTS idx_alerts_type ON alerts(type);
+
+CREATE TABLE IF NOT EXISTS timeline_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    taken_at TEXT NOT NULL,
+    cpu_percent REAL NOT NULL,
+    memory_percent REAL NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_snapshots_taken_at ON timeline_snapshots(taken_at);
+
+CREATE TABLE IF NOT EXISTS timeline_processes (
+    snapshot_id INTEGER NOT NULL,
+    pid INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    cpu_percent REAL NOT NULL,
+    memory_percent REAL NOT NULL,
+    memory_rss INTEGER NOT NULL,
+    FOREIGN KEY (snapshot_id) REFERENCES timeline_snapshots(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_processes_snapshot ON timeline_processes(snapshot_id);
+
+CREATE TABLE IF NOT EXISTS timeline_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('process_started', 'process_exited', 'port_opened', 'port_closed')),
+    pid INTEGER NOT NULL DEFAULT 0,
+    name TEXT NOT NULL DEFAULT '',
+    port INTEGER NOT NULL DEFAULT 0,
+    protocol TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_timeline_events_at ON timeline_events(at);
 `

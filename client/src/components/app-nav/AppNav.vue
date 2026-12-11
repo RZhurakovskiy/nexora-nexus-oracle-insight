@@ -184,6 +184,40 @@ const isActive = (path: string): boolean => {
 			</router-link>
 
 			<router-link
+				to="/timeline"
+				class="nav-link"
+				:class="{ 'nav-link--active': isActive('/timeline') }"
+			>
+				<div class="nav-link-icon">
+					<svg
+						width="20"
+						height="20"
+						viewBox="0 0 20 20"
+						fill="none"
+						xmlns="http://www.w3.org/2000/svg"
+					>
+						<circle
+							cx="10"
+							cy="10"
+							r="7.5"
+							stroke="currentColor"
+							stroke-width="1.5"
+							fill="none"
+						/>
+						<path
+							d="M10 5.5V10L13 12"
+							stroke="currentColor"
+							stroke-width="1.5"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						/>
+					</svg>
+				</div>
+				<span class="nav-link-text">Хронология</span>
+				<div class="nav-link-indicator"></div>
+			</router-link>
+
+			<router-link
 				to="/metrics-history"
 				class="nav-link"
 				:class="{ 'nav-link--active': isActive('/metrics-history') }"

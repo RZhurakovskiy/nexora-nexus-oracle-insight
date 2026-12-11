@@ -180,9 +180,37 @@ func updateProcessMetrics() {
 	if procs, err := getmetrics.UsageProcess(allConnections); err == nil {
 		cacheMutex.Lock()
 		procsCache = procs
+		cpuNow, memNow := cpuCache.CPU, memCache.MemoryUsage
 		cacheMutex.Unlock()
+
+		recordTimeline(cpuNow, memNow, procs, allConnections)
 	} else {
 		log.Printf("Ошибка обновления кэша процессов: %v", err)
+	}
+}
+
+/* Передаёт наблюдение в хронологию: процессы и слушающие TCP-порты */
+func recordTimeline(cpu, memory float64, procs []models.ProcessInfo, connections []net.ConnectionStat) {
+	names := make(map[int32]string, len(procs))
+	observed := make([]services.ProcObs, 0, len(procs))
+	for _, p := range procs {
+		names[p.PID] = p.Name
+		observed = append(observed, services.ProcObs{
+			PID: p.PID, CreateTime: p.CreateTime, Name: p.Name,
+			CPUPercent: p.CPUPercent, MemoryPercent: p.MemoryPercent, MemoryRSS: p.MemoryRSS,
+		})
+	}
+
+	ports := make([]services.PortObs, 0)
+	for _, c := range connections {
+		if c.Status != "LISTEN" || c.Laddr.Port == 0 || c.Pid <= 0 {
+			continue
+		}
+		ports = append(ports, services.PortObs{Port: c.Laddr.Port, PID: c.Pid, Process: names[c.Pid]})
+	}
+
+	if err := services.ObserveTimeline(cpu, memory, observed, ports); err != nil {
+		log.Printf("Ошибка записи хронологии: %v", err)
 	}
 }
 
